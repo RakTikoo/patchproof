@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Measured results — patchproof by RakTikoo</title>
+<meta name="description" content="patchproof's own numbers, taken from the repository README on 2026-12-22: 17 tests, 28 of 28 ground-truth border sides recovered exactly, version 0.1.0, and the demo run — 6 proven, 1 uncertain.">
+<style>
+  body { font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; line-height: 1.55; color: #1a1a1a; max-width: 44rem; margin: 2rem auto; padding: 0 1rem; }
+  h1 { font-size: 1.7rem; line-height: 1.25; }
+  h2 { font-size: 1.2rem; margin-top: 2rem; }
+  code { background: #f0f0f0; padding: 0.1em 0.3em; border-radius: 3px; font-size: 0.92em; }
+  pre { background: #f6f6f6; padding: 0.8rem 1rem; border-radius: 6px; overflow-x: auto; }
+  pre code { background: none; padding: 0; }
+  table { border-collapse: collapse; margin: 1rem 0; }
+  th, td { border: 1px solid #ccc; padding: 0.35rem 0.7rem; text-align: left; }
+  footer { margin-top: 3rem; padding-top: 1rem; border-top: 1px solid #ddd; font-size: 0.9rem; color: #555; }
+  a { color: #0b5cad; }
+</style>
+</head>
+<body>
+
+<h1>Measured results</h1>
+
+<p>These are patchproof's own numbers, taken from the
+<a href="https://github.com/RakTikoo/patchproof">repository</a>
+README on 2026-12-22 (patchproof 0.1.0).</p>
+
+<h2>The test suite</h2>
+
+<table>
+  <tr><th>Measure</th><th>Count</th></tr>
+  <tr><td>Tests</td><td>17</td></tr>
+  <tr><td>Version</td><td>0.1.0</td></tr>
+  <tr><td>Ground-truth border sides recovered exactly (synthetic suite in <code>tests/</code>)</td><td>28 of 28 (100% exact, 100% within 1px)</td></tr>
+</table>
+
+<pre><code>$ python3 run_tests.py</code></pre>
+
+<p>Per the README, the 17 tests cover: border recovery, the
+resynthesis corner invariant, Unity/Godot/Android export
+round-trips, abstention on photo-like and diagonally-striped
+images, flip symmetry, and malformed-input handling (empty folder,
+non-PNG, 1×1, fully transparent, huge flat image — clean one-line
+errors or sensible verdicts, never a traceback).</p>
+
+<h2>The demo run</h2>
+
+<table>
+  <tr><th>File</th><th>Verdict</th><th>L / R / T / B</th><th>Score</th></tr>
+  <tr><td>demo_compare.png</td><td>PROVEN</td><td>252 / 18 / 28 / 28</td><td>1.78</td></tr>
+  <tr><td>panel_asym.png</td><td>PROVEN</td><td>10 / 22 / 8 / 16</td><td>0.00</td></tr>
+  <tr><td>panel_flat.png</td><td>PROVEN</td><td>14 / 14 / 14 / 14</td><td>0.55</td></tr>
+  <tr><td>panel_gradient.png</td><td>PROVEN</td><td>12 / 12 / 12 / 12</td><td>0.56</td></tr>
+  <tr><td>panel_ornament.png</td><td>PROVEN</td><td>18 / 18 / 18 / 18</td><td>0.00</td></tr>
+  <tr><td>panel_padded.png</td><td>PROVEN</td><td>22 / 22 / 22 / 22</td><td>0.55</td></tr>
+  <tr><td>panel_photo.png</td><td>UNCERTAIN</td><td>—</td><td>best 29.2, above the 6.0 threshold</td></tr>
+</table>
+
+<p>Summary line from the run: 6 proven, 1 uncertain.</p>
+
+<h2>What is not measured</h2>
+
+<ul>
+  <li><strong>The ground-truth suite is synthetic and the project's own.</strong> It covers flat, gradient, ornamented, asymmetric, transparent-padded, and small/large panels; it is not a benchmark on real-world UI kits.</li>
+  <li><strong>Exports are not validated inside the engines.</strong> The README states the <code>.meta</code> and <code>.tres</code> files are format-faithful and round-trip tested, but a first import into a real Unity/Godot project is still worth a look.</li>
+</ul>
+
+<footer>
+  <p><a href="https://github.com/RakTikoo/patchproof">patchproof by RakTikoo</a> — free and open source (MIT)</p>
+</footer>
+
+</body>
+</html>
