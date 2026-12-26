@@ -14,8 +14,10 @@ patchproof finds the 9-slice borders (left, right, top, bottom) of game UI panel
 ## Install
 
 ```bash
-pip install git+https://github.com/RakTikoo/patchproof
+pip install patchproof-cli
 ```
+
+From source: `pip install git+https://github.com/RakTikoo/patchproof`
 
 This provides the `patchproof` command.
 

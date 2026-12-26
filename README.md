@@ -17,8 +17,10 @@ Unity, Godot and Unreal all *use* 9-slice borders, but none of them works the nu
 ## Install
 
 ```
-pip install git+https://github.com/RakTikoo/patchproof
+pip install patchproof-cli
 ```
+
+From source: `pip install git+https://github.com/RakTikoo/patchproof`
 
 Python 3.10+, Pillow and numpy. Everything runs locally on CPU; no panel ever leaves your machine.
 
