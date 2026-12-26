@@ -12,6 +12,8 @@ from . import __version__
 from .core import DEFAULT_THRESHOLD, detect
 from .exports import godot_tres_text, nine_patch_image, unity_meta_text
 
+IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".webp")
+
 
 def _process(path: Path, out_dir: Path, threshold: float) -> dict:
     entry = {"file": path.name}
@@ -41,13 +43,18 @@ def _process(path: Path, out_dir: Path, threshold: float) -> dict:
         entry["reason"] = det.reason
     if det.verdict == "PROVEN":
         stem = path.stem
-        shutil.copyfile(path, out_dir / path.name)
-        (out_dir / (path.name + ".meta")).write_text(
-            unity_meta_text(path.name, det), encoding="utf-8")
+        if path.suffix.lower() == ".png":
+            panel_name = path.name
+            shutil.copyfile(path, out_dir / panel_name)
+        else:
+            panel_name = stem + ".png"
+            img.save(out_dir / panel_name, format="PNG")
+        (out_dir / (panel_name + ".meta")).write_text(
+            unity_meta_text(panel_name, det), encoding="utf-8")
         (out_dir / (stem + ".tres")).write_text(
-            godot_tres_text(path.name, det), encoding="utf-8")
+            godot_tres_text(panel_name, det), encoding="utf-8")
         nine_patch_image(img, det).save(out_dir / (stem + ".9.png"))
-        entry["exports"] = [path.name + ".meta", stem + ".tres", stem + ".9.png"]
+        entry["exports"] = [panel_name + ".meta", stem + ".tres", stem + ".9.png"]
     return entry
 
 
@@ -55,15 +62,17 @@ def cmd_scan(args) -> int:
     target = Path(args.path)
     out_dir = Path(args.out)
     if target.is_file():
-        if target.suffix.lower() != ".png":
-            print(f"error: not a PNG file: {target}", file=sys.stderr)
+        if target.suffix.lower() not in IMAGE_SUFFIXES:
+            print(f"error: not a PNG, JPEG or WebP file: {target}",
+                  file=sys.stderr)
             return 2
         files = [target]
     elif target.is_dir():
         files = sorted(p for p in target.iterdir()
-                       if p.is_file() and p.suffix.lower() == ".png")
+                       if p.is_file() and p.suffix.lower() in IMAGE_SUFFIXES)
         if not files:
-            print(f"error: no PNG files found in {target}", file=sys.stderr)
+            print(f"error: no PNG files or JPEG/WebP images found in {target}",
+                  file=sys.stderr)
             return 2
     else:
         print(f"error: no such file or folder: {target}", file=sys.stderr)
@@ -101,8 +110,9 @@ def main(argv=None) -> int:
     parser.add_argument("--version", action="version",
                         version=f"patchproof {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
-    scan = sub.add_parser("scan", help="scan one PNG or a folder of PNGs")
-    scan.add_argument("path", help="a PNG file or a folder containing PNGs")
+    scan = sub.add_parser("scan", help="scan one image or a folder of images")
+    scan.add_argument("path",
+                      help="a PNG, JPEG or WebP file or a folder containing them")
     scan.add_argument("--out", required=True, help="output folder")
     scan.add_argument("--threshold", type=float, default=DEFAULT_THRESHOLD,
                       help="distortion score at or below which a detection is "

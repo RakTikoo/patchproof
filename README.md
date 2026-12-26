@@ -1,7 +1,7 @@
 ![patchproof — find the 9-slice borders of a whole UI kit, and prove each one](docs/banner.png)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-17%20passing-brightgreen.svg)](#how-it-works)
+[![Tests](https://img.shields.io/badge/tests-21%20passing-brightgreen.svg)](#how-it-works)
 [![Version](https://img.shields.io/badge/version-0.1.0-blue.svg)](https://github.com/RakTikoo/patchproof/releases)
 
 # patchproof — find the 9-slice borders of game UI panels, and prove each one
@@ -87,7 +87,8 @@ For every `PROVEN` panel you get, in the output folder:
 patchproof scan <file-or-folder> --out <dir> [--threshold 6.0]
 ```
 
-- A folder is scanned non-recursively for PNGs; a single PNG file works too.
+- A folder is scanned non-recursively for PNG, JPEG and WebP files; a single image file works too.
+- JPEG and WebP inputs are decoded to pixels for detection. Every PROVEN panel is still written out as a PNG, with its `.meta`, `.tres` and `.9.png` exports beside it; a `.9.png` is always a PNG whatever the input was.
 - Content padding (transparent margins around the panel) is detected and reported separately from the borders, and lands in the Godot content margins and the `.9.png` content box.
 - `--threshold` sets how clean a slice must be to earn `PROVEN` (lower = stricter).
 
@@ -108,7 +109,7 @@ On the synthetic ground-truth suite in `tests/` (flat, gradient, ornamented, asy
 python3 run_tests.py
 ```
 
-17 tests: border recovery, the resynthesis corner invariant, Unity/Godot/Android export round-trips, abstention on photo-like and diagonally-striped images, flip symmetry, and malformed-input handling (empty folder, non-PNG, 1×1, fully transparent, huge flat image — clean one-line errors or sensible verdicts, never a traceback).
+21 tests: border recovery, JPEG and WebP input handling, the resynthesis corner invariant, Unity/Godot/Android export round-trips, abstention on photo-like and diagonally-striped images, flip symmetry, and malformed-input handling (empty folder, non-PNG, 1×1, fully transparent, huge flat image — clean one-line errors or sensible verdicts, never a traceback).
 
 ## Honest limits
 
@@ -117,7 +118,7 @@ python3 run_tests.py
 - **Detection is a judgement call on ornate panels.** The score tells you how clean the slice is; a low score is a proof about stretching, not about taste. Borderline kits should use a stricter `--threshold` and eyeball the `UNCERTAIN` pile.
 - **Exports are written from the detection, not validated inside the engines.** The `.meta` and `.tres` files are format-faithful (and round-trip tested), but the first import into a real Unity/Godot project is still worth a look.
 - Panels are processed in memory as full images; a 2000×1500 panel is fine, a folder of 8K textures will be slow.
-- PNG only for now.
+- **Input formats: PNG, JPEG and WebP.** Detection runs on the decoded pixels exactly as it does for PNG. JPEG and WebP artefacts are real, so a borderline panel that proves as a PNG may honestly come back `UNCERTAIN`; the threshold is not loosened to compensate. Exports are always PNG-based.
 
 ## License
 
