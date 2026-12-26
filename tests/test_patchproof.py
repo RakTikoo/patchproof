@@ -205,7 +205,8 @@ class TestAdversarial(unittest.TestCase):
             with redirect_stderr(err):
                 code = cli_main(["scan", str(f), "--out", str(Path(td) / "o")])
             self.assertEqual(code, 2)
-            self.assertIn("not a PNG", err.getvalue())
+            self.assertIn("not a PNG file", err.getvalue())
+            self.assertNotIn("Traceback", err.getvalue())
 
     def test_cli_missing_path(self):
         err = io.StringIO()
@@ -249,6 +250,104 @@ class TestCliScan(unittest.TestCase):
             self.assertEqual(verdicts["panel_ornament.png"], "PROVEN")
             self.assertEqual(verdicts["panel_photo.png"], "UNCERTAIN")
             self.assertIn("1 proven, 1 uncertain", stdout.getvalue())
+
+
+class TestJpegWebpInput(unittest.TestCase):
+    def test_jpeg_panel_scans_and_proves(self):
+        with tempfile.TemporaryDirectory() as td:
+            src = Path(td) / "panel_flat.jpg"
+            img, _ = make_panel(kind="flat", w=120, h=96, borders=(14, 14, 14, 14),
+                                noise=1.0)
+            img.convert("RGB").save(src, quality=95)
+            out = Path(td) / "out"
+            stdout = io.StringIO()
+            with redirect_stdout(stdout):
+                code = cli_main(["scan", str(src), "--out", str(out)])
+            self.assertEqual(code, 0)
+            report = json.loads((out / "report.json").read_text())
+            panel = report["panels"][0]
+            self.assertEqual(panel["verdict"], "PROVEN")
+            self.assertEqual(panel["borders"],
+                             {"left": 14, "right": 14, "top": 14, "bottom": 14})
+            # exports are PNG-based
+            self.assertTrue((out / "panel_flat.png").exists())
+            self.assertTrue((out / "panel_flat.png.meta").exists())
+            self.assertTrue((out / "panel_flat.tres").exists())
+            self.assertTrue((out / "panel_flat.9.png").exists())
+            self.assertEqual(panel["exports"],
+                             ["panel_flat.png.meta", "panel_flat.tres",
+                              "panel_flat.9.png"])
+            # the exported panel is a real PNG
+            with Image.open(out / "panel_flat.png") as exported:
+                self.assertEqual(exported.format, "PNG")
+
+    def test_webp_panel_scans(self):
+        with tempfile.TemporaryDirectory() as td:
+            src = Path(td) / "panel_flat.webp"
+            img, _ = make_panel(kind="flat", w=120, h=96, borders=(14, 14, 14, 14),
+                                noise=0.0)
+            img.convert("RGB").save(src, quality=95)
+            out = Path(td) / "out"
+            with redirect_stdout(io.StringIO()):
+                code = cli_main(["scan", str(src), "--out", str(out)])
+            self.assertEqual(code, 0)
+            report = json.loads((out / "report.json").read_text())
+            panel = report["panels"][0]
+            self.assertIn(panel["verdict"], ("PROVEN", "UNCERTAIN"))
+            # it should actually prove for this clean flat panel
+            self.assertEqual(panel["verdict"], "PROVEN")
+            self.assertTrue((out / "panel_flat.9.png").exists())
+
+    def test_folder_mixing_png_and_jpeg_scans_all(self):
+        with tempfile.TemporaryDirectory() as td:
+            src = Path(td) / "in"
+            src.mkdir()
+            png_img, _ = make_panel(kind="flat", w=120, h=96, borders=(14, 14, 14, 14),
+                                    noise=1.0)
+            png_img.save(src / "a_panel.png")
+            jpg_img, _ = make_panel(kind="gradient", w=128, h=96, borders=(12, 12, 12, 12),
+                                    noise=1.0)
+            jpg_img.convert("RGB").save(src / "b_panel.jpg", quality=95)
+            out = Path(td) / "out"
+            stdout = io.StringIO()
+            with redirect_stdout(stdout):
+                code = cli_main(["scan", str(src), "--out", str(out)])
+            self.assertEqual(code, 0)
+            report = json.loads((out / "report.json").read_text())
+            names = [p["file"] for p in report["panels"]]
+            self.assertEqual(names, ["a_panel.png", "b_panel.jpg"])
+            verdicts = {p["file"]: p["verdict"] for p in report["panels"]}
+            self.assertEqual(verdicts["a_panel.png"], "PROVEN")
+            # JPEG gradient should still be provable at quality 95
+            self.assertEqual(verdicts["b_panel.jpg"], "PROVEN")
+            self.assertIn("2 proven, 0 uncertain", stdout.getvalue())
+
+    def test_corrupt_jpg_is_a_clean_error_not_a_crash(self):
+        with tempfile.TemporaryDirectory() as td:
+            good = io.BytesIO()
+            Image.new("RGB", (64, 64), (120, 130, 140)).save(good, format="JPEG")
+            bad = Path(td) / "bad.jpg"
+            bad.write_bytes(good.getvalue()[:len(good.getvalue()) // 2])
+            out = Path(td) / "out"
+            err = io.StringIO()
+            with redirect_stdout(io.StringIO()), redirect_stderr(err):
+                code = cli_main(["scan", str(bad), "--out", str(out)])
+            self.assertEqual(code, 2)
+            self.assertEqual(len(err.getvalue().strip().splitlines()), 1)
+            self.assertNotIn("Traceback", err.getvalue())
+
+    def test_non_image_file_with_jpg_name_is_clean_error(self):
+        with tempfile.TemporaryDirectory() as td:
+            f = Path(td) / "notes.jpg"
+            f.write_text("hello, not an image")
+            out = Path(td) / "out"
+            err = io.StringIO()
+            with redirect_stdout(io.StringIO()), redirect_stderr(err):
+                code = cli_main(["scan", str(f), "--out", str(out)])
+            self.assertEqual(code, 2)
+            self.assertEqual(len(err.getvalue().strip().splitlines()), 1)
+            self.assertIn("not a PNG file", err.getvalue())
+            self.assertNotIn("Traceback", err.getvalue())
 
 
 if __name__ == "__main__":
