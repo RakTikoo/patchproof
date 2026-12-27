@@ -47,6 +47,36 @@ PANEL_CASES = [
 ]
 
 
+def make_pattern_panel(pattern="checker", check=8, w=160, h=160,
+                       borders=(14, 14, 14, 14),
+                       colours=((201, 60, 64, 255), (48, 98, 198, 255))):
+    """A flat-framed panel whose centre is a repeating two-colour pattern.
+
+    pattern: "checker", "diamond" or "brick"; check is the block size in px.
+    Returns (image, truth) like make_panel.
+    """
+    img, truth = make_panel(kind="flat", w=w, h=h, borders=borders, noise=0.0)
+    arr = np.asarray(img).astype(np.float64).copy()
+    left, right, top, bottom = borders
+    cw, ch = w - left - right, h - top - bottom
+    yy, xx = np.mgrid[0:ch, 0:cw]
+    if pattern == "checker":
+        mask = ((xx // check) + (yy // check)) % 2 == 0
+    elif pattern == "diamond":
+        mask = (((xx + yy) // check) + ((xx - yy) // check)) % 2 == 0
+    elif pattern == "brick":
+        row = yy // check
+        shift = (row % 2) * (check // 2)
+        mask = (((xx + shift) // check) + row) % 2 == 0
+    else:
+        raise ValueError(f"unknown pattern: {pattern}")
+    centre = arr[top:top + ch, left:left + cw]
+    centre[mask] = colours[0]
+    centre[~mask] = colours[1]
+    out = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), "RGBA")
+    return out, truth
+
+
 class TestRecovery(unittest.TestCase):
     def test_recovery_rate(self):
         exact = within1 = total = 0
@@ -249,6 +279,82 @@ class TestCliScan(unittest.TestCase):
             self.assertEqual(verdicts["panel_ornament.png"], "PROVEN")
             self.assertEqual(verdicts["panel_photo.png"], "UNCERTAIN")
             self.assertIn("1 proven, 1 uncertain", stdout.getvalue())
+
+
+class TestTile(unittest.TestCase):
+    def test_checker_worked_example(self):
+        img, _ = make_pattern_panel("checker", check=8)
+        det = detect(img)
+        self.assertEqual(det.verdict, "TILE", det.reason)
+        self.assertEqual(det.tile_periods, {"x": 16, "y": 16})
+        self.assertEqual(det.tile_centre, {"x": 14, "y": 14,
+                                           "width": 132, "height": 132})
+        self.assertEqual(det.borders, {"left": 14, "right": 14,
+                                       "top": 14, "bottom": 14})
+
+        with tempfile.TemporaryDirectory() as td:
+            src = Path(td) / "checker_panel.png"
+            img.save(src)
+            out = Path(td) / "out"
+            stdout = io.StringIO()
+            with redirect_stdout(stdout):
+                code = cli_main(["scan", str(src), "--out", str(out)])
+            self.assertEqual(code, 0)
+            tile_path = out / "checker_panel_tile.png"
+            self.assertTrue(tile_path.exists())
+            tile = np.asarray(Image.open(tile_path).convert("RGBA"))
+            self.assertEqual(tile.shape[:2], (16, 16))
+            # 2x2 checks of 8px: diagonal checks share one colour
+            self.assertTrue(np.array_equal(tile[:8, :8], tile[8:, 8:]))
+            self.assertTrue(np.array_equal(tile[:8, 8:], tile[8:, :8]))
+            self.assertFalse(np.array_equal(tile[:8, :8], tile[:8, 8:]))
+            for suffix in (".png", ".png.meta", ".tres", ".9.png"):
+                self.assertFalse((out / ("checker_panel" + suffix)).exists(),
+                                 suffix)
+            report = json.loads((out / "report.json").read_text())
+            entry = report["panels"][0]
+            self.assertEqual(entry["verdict"], "TILE")
+            self.assertIsNone(entry["borders"])
+            self.assertEqual(entry["tile_centre"], {"x": 14, "y": 14,
+                                                    "width": 132,
+                                                    "height": 132})
+            self.assertEqual(entry["tile_periods"], {"x": 16, "y": 16})
+            self.assertEqual(entry["exports"], ["checker_panel_tile.png"])
+            self.assertIn("0 proven, 1 tiled, 0 uncertain", stdout.getvalue())
+
+    def test_diamond_centre_is_tile(self):
+        img, _ = make_pattern_panel("diamond", check=8)
+        det = detect(img)
+        self.assertEqual(det.verdict, "TILE", det.reason)
+        self.assertEqual(det.tile_periods, {"x": 8, "y": 8})
+        self.assertEqual(det.tile_centre, {"x": 14, "y": 14,
+                                           "width": 132, "height": 132})
+
+    def test_brick_centre_is_tile(self):
+        img, _ = make_pattern_panel("brick", check=8)
+        det = detect(img)
+        self.assertEqual(det.verdict, "TILE", det.reason)
+        self.assertEqual(det.tile_periods, {"x": 16, "y": 16})
+        self.assertEqual(det.tile_centre, {"x": 14, "y": 14,
+                                           "width": 132, "height": 132})
+
+    def test_subtle_pattern_centre_is_tile(self):
+        img, _ = make_pattern_panel(
+            "checker", check=8, colours=((150, 100, 110, 255),
+                                         (130, 90, 100, 255)))
+        det = detect(img)
+        self.assertEqual(det.verdict, "TILE", det.reason)
+        self.assertEqual(det.tile_periods, {"x": 16, "y": 16})
+
+    def test_padded_pattern_centre_reports_full_image_rectangle(self):
+        img, _ = make_pattern_panel("checker", check=8, w=180, h=180,
+                                    borders=(14, 14, 14, 14))
+        padded = Image.new("RGBA", (200, 200), (0, 0, 0, 0))
+        padded.paste(img, (10, 10))
+        det = detect(padded)
+        self.assertEqual(det.verdict, "TILE", det.reason)
+        self.assertEqual(det.tile_centre, {"x": 24, "y": 24,
+                                           "width": 152, "height": 152})
 
 
 if __name__ == "__main__":

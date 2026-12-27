@@ -1,7 +1,7 @@
 ![patchproof — find the 9-slice borders of a whole UI kit, and prove each one](docs/banner.png)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-17%20passing-brightgreen.svg)](#how-it-works)
+[![Tests](https://img.shields.io/badge/tests-22%20passing-brightgreen.svg)](#how-it-works)
 [![Version](https://img.shields.io/badge/version-0.1.0-blue.svg)](https://github.com/RakTikoo/patchproof/releases)
 
 # patchproof — find the 9-slice borders of game UI panels, and prove each one
@@ -81,6 +81,13 @@ For every `PROVEN` panel you get, in the output folder:
 - an **Android `.9.png`** with the marker border drawn,
 - and `report.json` covering every panel: borders, content padding, verdict, score, sizes checked.
 
+For a `TILE` panel (a repeating pattern centre) you get:
+
+- a **`<stem>_tile.png`** holding exactly one repeating unit of the centre, cropped on whole-period boundaries,
+- and `report.json` entries `tile_centre` (rectangle in the full image) and `tile_periods` (measured repeat on each axis).
+
+No `.meta`, `.tres` or `.9.png` is written for a `TILE` panel: those formats describe stretching, and stretch numbers for a repeating pattern would be a made-up answer.
+
 ## Usage
 
 ```
@@ -90,6 +97,7 @@ patchproof scan <file-or-folder> --out <dir> [--threshold 6.0]
 - A folder is scanned non-recursively for PNGs; a single PNG file works too.
 - Content padding (transparent margins around the panel) is detected and reported separately from the borders, and lands in the Godot content margins and the `.9.png` content box.
 - `--threshold` sets how clean a slice must be to earn `PROVEN` (lower = stricter).
+- A panel whose centre repeats (checker, brick or diamond fill) is reported `TILE` instead of `PROVEN` or `UNCERTAIN`: it gets a `<stem>_tile.png` with one repeating unit and no stretch exports.
 
 ## Use with an AI agent
 
@@ -99,7 +107,7 @@ This repo ships a [SKILL.md](SKILL.md) written to the Agent Skills open standard
 
 1. **Stretchability profile.** A column can sit in the stretched centre if the image is locally *linear* along x there — flat fills and smooth gradients stretch losslessly, ornaments don't. Second-difference profiles give a first guess at the borders.
 2. **Settle.** Borders are then adjusted against a distortion score: the worst per-row/per-column linear-fit residual over the centre and edge strips. Borders shrink while the score stays under the threshold (minimal borders) and expand while it's over.
-3. **Cross-check + texture path.** A second, independent estimator finds the borders from the step in the per-column/per-row *mean* colour profile (grain averages out of a mean; a frame's mean colour does not). A borderline pass from steps 1–2 that this estimator disputes is not trusted. Its borders can still be proven for **stationary-texture centres** (parchment-style grain): the centre's mean profile must be flat within the same threshold, and the centre must not have a strong repeating period — stretching a regular pattern would rescale the pattern itself, so patterned centres still abstain.
+3. **Cross-check + texture path.** A second, independent estimator finds the borders from the step in the per-column/per-row *mean* colour profile (grain averages out of a mean; a frame's mean colour does not). A borderline pass from steps 1–2 that this estimator disputes is not trusted. Its borders can still be proven for **stationary-texture centres** (parchment-style grain): the centre's mean profile must be flat within the same threshold, and the centre must not have a strong repeating period — stretching a regular pattern would rescale the pattern itself, so patterned centres are not stretched; their repeat period is measured and they are reported `TILE` instead.
 4. **Proof by resynthesis.** The panel is re-rendered 9-sliced at 5+ sizes, odd sizes included. Corners must be pixel-identical to the original; the distortion score must be under the threshold. Both, or the verdict is `UNCERTAIN`.
 
 On the synthetic ground-truth suite in `tests/` (flat, gradient, ornamented, asymmetric, transparent-padded, and small/large panels), patchproof recovers **28 of 28 border sides exactly** (100% exact, 100% within 1px). Run it yourself:
@@ -108,11 +116,11 @@ On the synthetic ground-truth suite in `tests/` (flat, gradient, ornamented, asy
 python3 run_tests.py
 ```
 
-17 tests: border recovery, the resynthesis corner invariant, Unity/Godot/Android export round-trips, abstention on photo-like and diagonally-striped images, flip symmetry, and malformed-input handling (empty folder, non-PNG, 1×1, fully transparent, huge flat image — clean one-line errors or sensible verdicts, never a traceback).
+22 tests: border recovery, the resynthesis corner invariant, Unity/Godot/Android export round-trips, tile detection and the tile export on repeating pattern centres (checker, diamond, brick), abstention on photo-like and diagonally-striped images, flip symmetry, and malformed-input handling (empty folder, non-PNG, 1×1, fully transparent, huge flat image — clean one-line errors or sensible verdicts, never a traceback).
 
 ## Honest limits
 
-- **Centres must be flat, smoothly gradient, or stationary grain.** Parchment-style texture (grain whose average colour is the same everywhere) can now be proven, under a statistical criterion: stretching preserves the centre's mean structure, though the grain itself rescales — as it does with any stretch of a real texture. **Repeating patterns and directional grain still abstain**: a checker, brick or diamond fill, or wood grain with a visible period, would have its pattern period changed by stretching, so such panels (correctly) come back `UNCERTAIN` rather than get numbers that would distort them. Panels whose centre should be *tiled* rather than stretched are not modelled yet.
+- **Centres must be flat, smoothly gradient, stationary grain, or a repeating pattern to tile.** Parchment-style texture (grain whose average colour is the same everywhere) can now be proven, under a statistical criterion: stretching preserves the centre's mean structure, though the grain itself rescales — as it does with any stretch of a real texture. **Repeating patterns are not stretched**: a checker, brick or diamond fill would have its pattern period changed by stretching, so instead its repeat period is measured on each axis (3–24px range) and the panel is reported `TILE`, with the centre rectangle and one repeating unit written as `<stem>_tile.png` and no stretch exports. Directional grain that does not repeat within that measured range, or a repeating centre whose frame cannot be located, still abstains as `UNCERTAIN`.
 - **One panel per image.** Sprite sheets / atlases with several panels in one PNG are not segmented yet.
 - **Detection is a judgement call on ornate panels.** The score tells you how clean the slice is; a low score is a proof about stretching, not about taste. Borderline kits should use a stricter `--threshold` and eyeball the `UNCERTAIN` pile.
 - **Exports are written from the detection, not validated inside the engines.** The `.meta` and `.tres` files are format-faithful (and round-trip tested), but the first import into a real Unity/Godot project is still worth a look.
