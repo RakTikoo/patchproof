@@ -45,11 +45,13 @@ class Detection:
     height: int
     borders: dict  # {"left","right","top","bottom"} relative to the full image
     padding: dict  # {"left","top","right","bottom"} transparent margins
-    verdict: str  # "PROVEN" or "UNCERTAIN"
+    verdict: str  # "PROVEN", "TILE" or "UNCERTAIN"
     score: float  # distortion score (lower is better); -1 when not applicable
     reason: str = ""
     sizes_checked: list = field(default_factory=list)
     corners_identical: bool = False
+    tile_centre: dict = None  # TILE only: {"x","y","width","height"} in image pixels
+    tile_periods: dict = None  # TILE only: {"x": px, "y": py} measured repeat period
 
 
 # --------------------------------------------------------------------------
@@ -274,6 +276,9 @@ def _settle(arr: np.ndarray, borders, threshold: float):
 
 MEAN_STEP_TOLERANCE = 6.0   # mean-colour units, same scale as the threshold
 PERIODICITY_VETO = 0.35     # max |autocorrelation| at lags >= 3 in a texture centre
+MIN_PATTERN_PERIOD = 3      # shortest repeat we measure (px)
+MAX_PATTERN_PERIOD = 24     # longest repeat we measure (px)
+PATTERN_MATCH_TOLERANCE = 3.0  # per-channel difference of one repeating unit
 
 
 def _axis_means(arr: np.ndarray, axis: int) -> np.ndarray:
@@ -405,6 +410,99 @@ def _has_strong_periodicity(centre: np.ndarray) -> bool:
 
 
 # --------------------------------------------------------------------------
+# periodic centres: measure the repeat and locate the tiled region
+#
+# A centre whose pixels repeat (checker, brick, diamond fills) is not
+# stretchable -- stretching rescales the pattern -- but it does have an
+# honest answer: tile it. These helpers measure the repeat period on each
+# axis and find the rectangle that repeats, so detect() can report TILE
+# with the centre rectangle and the periods instead of only abstaining.
+# --------------------------------------------------------------------------
+
+def _pattern_channel(region: np.ndarray) -> np.ndarray:
+    """The colour channel with the most variation in `region` (HxWx4)."""
+    rgb = region[:, :, :3]
+    stds = rgb.reshape(-1, 3).std(axis=0)
+    return rgb[:, :, int(np.argmax(stds))]
+
+
+def _line_autocorrelations(sig: np.ndarray, max_lag: int) -> dict:
+    """Signed autocorrelation at lags MIN_PATTERN_PERIOD..max_lag per line."""
+    n = sig.shape[1]
+    top = min(max_lag, n // 2)
+    if top < MIN_PATTERN_PERIOD or sig.shape[0] == 0:
+        return {}
+    x = np.arange(n, dtype=np.float64)
+    xc = x - x.mean()
+    denom = float((xc ** 2).sum())
+    slope = ((sig - sig.mean(axis=1, keepdims=True)) * xc).sum(axis=1) / denom
+    trend = sig.mean(axis=1, keepdims=True) + slope[:, None] * xc[None, :]
+    d = sig - trend
+    energy = (d ** 2).sum(axis=1)
+    live = energy > 1e-6
+    curves = {}
+    for lag in range(MIN_PATTERN_PERIOD, top + 1):
+        ac = (d[:, :-lag] * d[:, lag:]).sum(axis=1)
+        c = np.zeros_like(energy)
+        c[live] = ac[live] / energy[live]
+        curves[lag] = c
+    return curves
+
+
+def _axis_period(signal: np.ndarray, axis: int):
+    """Smallest repeating lag with a local autocorrelation peak, or None.
+
+    `signal` is a 2-D array; axis=1 measures along columns (x), axis=0
+    along rows (y). A local peak (rising then falling) is required so a
+    single stripe or step is not mistaken for a repeat.
+    """
+    sig = signal if axis == 1 else signal.T
+    curves = _line_autocorrelations(sig, MAX_PATTERN_PERIOD)
+    if not curves:
+        return None
+    lags = sorted(curves)
+    vals = {lag: float(curves[lag].mean()) for lag in lags}
+    for i in range(1, len(lags) - 1):
+        lag = lags[i]
+        v = vals[lag]
+        if (v > PERIODICITY_VETO and vals[lags[i - 1]] <= v
+                and vals[lags[i + 1]] <= v):
+            return lag
+    return None
+
+
+def _periodic_centre_borders(arr: np.ndarray, period_x: int, period_y: int):
+    """Borders of the repeating region, or None.
+
+    A line inside the pattern matches itself shifted by one period; the
+    frame and edge strips do not. The run of matching columns/rows around
+    the image centre gives the repeating rectangle.
+    """
+    rgb = arr[:, :, :3]
+    h, w = rgb.shape[:2]
+    found = {}
+    for axis, period, n in ((1, period_x, w), (0, period_y, h)):
+        if axis == 1:
+            band = rgb[int(h * 0.4):max(int(h * 0.6), int(h * 0.4) + 1), :, :]
+            mismatch = np.abs(band[:, :-period] - band[:, period:]).max(axis=(0, 2))
+        else:
+            band = rgb[:, int(w * 0.4):max(int(w * 0.6), int(w * 0.4) + 1), :]
+            mismatch = np.abs(band[:-period, :] - band[period:, :]).max(axis=(1, 2))
+        mask = mismatch <= PATTERN_MATCH_TOLERANCE
+        if n // 2 >= mask.size:
+            return None
+        run = _run_containing(mask, n // 2)
+        if run is None or run[0] == 0 or run[1] == n - period - 1:
+            return None
+        if (run[1] + period - run[0] + 1) < _min_centre(n):
+            return None
+        found[axis] = (run[0], n - 1 - (run[1] + period))
+    (top, bottom) = found[1]
+    (left, right) = found[0]
+    return left, right, top, bottom
+
+
+# --------------------------------------------------------------------------
 # resynthesis (9-slice render) + verification
 # --------------------------------------------------------------------------
 
@@ -512,13 +610,57 @@ def detect(img: Image.Image, threshold: float = DEFAULT_THRESHOLD) -> Detection:
     if proven and score > 1.0 and mp is not None:
         if max(abs(a - c) for a, c in zip((l, r, t, b), mp)) > 2:
             proven = False  # borderline pass the second estimator disputes
+    tile = None
     if not proven and mp is not None:
         ml, mr, mt, mb = mp
         if (cw - ml - mr) >= _min_centre(cw) and (ch - mt - mb) >= _min_centre(ch):
             tscore = _texture_score(content, mp)
             centre = content[mt:ch - mb, ml:cw - mr]
-            if tscore <= threshold and not _has_strong_periodicity(centre):
-                l, r, t, b, score, proven = ml, mr, mt, mb, tscore, True
+            if tscore <= threshold:
+                if not _has_strong_periodicity(centre):
+                    l, r, t, b, score, proven = ml, mr, mt, mb, tscore, True
+                else:
+                    channel = _pattern_channel(centre)
+                    px = _axis_period(channel, 1)
+                    py = _axis_period(channel, 0)
+                    if px is not None and py is not None:
+                        tile = (ml, mr, mt, mb, px, py)
+
+    if not proven and tile is None:
+        # The mean profile cannot always find the edges of a repeating centre
+        # (some patterns make every second column a different mean colour), so
+        # measure the repeat in the middle of the image and locate the region
+        # that matches itself one period later.
+        mid = content[int(ch * 0.3):max(int(ch * 0.7), int(ch * 0.3) + 1),
+                      int(cw * 0.3):max(int(cw * 0.7), int(cw * 0.3) + 1)]
+        if mid.size:
+            channel = _pattern_channel(mid)
+            px = _axis_period(channel, 1)
+            py = _axis_period(channel, 0)
+            if px is not None and py is not None:
+                pb = _periodic_centre_borders(content, px, py)
+                if pb is not None:
+                    ml, mr, mt, mb = pb
+                    centre = content[mt:ch - mb, ml:cw - mr]
+                    channel = _pattern_channel(centre)
+                    px = _axis_period(channel, 1)
+                    py = _axis_period(channel, 0)
+                    if px is not None and py is not None:
+                        tile = (ml, mr, mt, mb, px, py)
+
+    if tile is not None:
+        tl, tr, tt, tb, px, py = tile
+        tile_centre = {"x": padding["left"] + tl, "y": padding["top"] + tt,
+                       "width": cw - tl - tr, "height": ch - tt - tb}
+        tile_borders = {"left": padding["left"] + tl,
+                        "right": padding["right"] + tr,
+                        "top": padding["top"] + tt,
+                        "bottom": padding["bottom"] + tb}
+        return Detection(
+            w, h, tile_borders, padding, "TILE", -1.0,
+            reason=(f"centre repeats with period {px}x{py}px -- tile it "
+                    f"instead of stretching"),
+            tile_centre=tile_centre, tile_periods={"x": px, "y": py})
 
     borders = {"left": padding["left"] + l, "right": padding["right"] + r,
                "top": padding["top"] + t, "bottom": padding["bottom"] + b}

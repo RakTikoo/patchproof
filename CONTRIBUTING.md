@@ -13,7 +13,7 @@ Thanks for looking at patchproof. Issues and pull requests are welcome.
 python3 run_tests.py
 ```
 
-The full suite (17 tests, stdlib `unittest`) must pass before a pull request is reviewed. The ground-truth suite's border-recovery numbers (28 of 28 sides exact) must not go backwards. If your change alters the CLI or its output, update the README in the same pull request — and SKILL.md too, if install, commands, flags, exit codes or output wording changed.
+The full suite (27 tests, stdlib `unittest`) must pass before a pull request is reviewed. The ground-truth suite's border-recovery numbers (28 of 28 sides exact) must not go backwards. If your change alters the CLI or its output, update the README in the same pull request — and SKILL.md too, if install, commands, flags, exit codes or output wording changed.
 
 ## Pull requests
 
