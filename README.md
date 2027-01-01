@@ -87,13 +87,13 @@ For every `PROVEN` panel you get, in the output folder:
 patchproof scan <file-or-folder> --out <dir> [--threshold 6.0]
 ```
 
-- A folder is scanned non-recursively for PNGs; a single PNG file works too.
+- A folder is scanned non-recursively for PNG, JPEG (`.jpg`/`.jpeg`) and WebP images; a single image file works too.
 - Content padding (transparent margins around the panel) is detected and reported separately from the borders, and lands in the Godot content margins and the `.9.png` content box.
 - `--threshold` sets how clean a slice must be to earn `PROVEN` (lower = stricter).
 
 ## Use with an AI agent
 
-This repo ships a [SKILL.md](SKILL.md) written to the Agent Skills open standard. If your coding agent supports skills, point it at this repo and it can install patchproof, run it on your panel PNGs, and read the per-panel verdicts for you. The skill works when the repo is cloned under its real name (`patchproof`) — a skill's name must match its folder.
+This repo ships a [SKILL.md](SKILL.md) written to the Agent Skills open standard. If your coding agent supports skills, point it at this repo and it can install patchproof, run it on your panel images, and read the per-panel verdicts for you. The skill works when the repo is cloned under its real name (`patchproof`) — a skill's name must match its folder.
 
 ## How it works
 
@@ -108,16 +108,16 @@ On the synthetic ground-truth suite in `tests/` (flat, gradient, ornamented, asy
 python3 run_tests.py
 ```
 
-17 tests: border recovery, the resynthesis corner invariant, Unity/Godot/Android export round-trips, abstention on photo-like and diagonally-striped images, flip symmetry, and malformed-input handling (empty folder, non-PNG, 1×1, fully transparent, huge flat image — clean one-line errors or sensible verdicts, never a traceback).
+22 tests: border recovery, the resynthesis corner invariant, Unity/Godot/Android export round-trips, abstention on photo-like and diagonally-striped images, flip symmetry, JPEG/WebP input handling, and malformed-input handling (empty folder, unsupported file type, 1×1, fully transparent, huge flat image — clean one-line errors or sensible verdicts, never a traceback).
 
 ## Honest limits
 
 - **Centres must be flat, smoothly gradient, or stationary grain.** Parchment-style texture (grain whose average colour is the same everywhere) can now be proven, under a statistical criterion: stretching preserves the centre's mean structure, though the grain itself rescales — as it does with any stretch of a real texture. **Repeating patterns and directional grain still abstain**: a checker, brick or diamond fill, or wood grain with a visible period, would have its pattern period changed by stretching, so such panels (correctly) come back `UNCERTAIN` rather than get numbers that would distort them. Panels whose centre should be *tiled* rather than stretched are not modelled yet.
-- **One panel per image.** Sprite sheets / atlases with several panels in one PNG are not segmented yet.
+- **One panel per image.** Sprite sheets / atlases with several panels in one image are not segmented yet.
 - **Detection is a judgement call on ornate panels.** The score tells you how clean the slice is; a low score is a proof about stretching, not about taste. Borderline kits should use a stricter `--threshold` and eyeball the `UNCERTAIN` pile.
 - **Exports are written from the detection, not validated inside the engines.** The `.meta` and `.tres` files are format-faithful (and round-trip tested), but the first import into a real Unity/Godot project is still worth a look.
 - Panels are processed in memory as full images; a 2000×1500 panel is fine, a folder of 8K textures will be slow.
-- PNG only for now.
+- JPEG/WebP inputs are accepted, but exports are always PNG-based (including the `.9.png`). Lossy compression can blur edges, so a borderline panel may prove as PNG but come back `UNCERTAIN` as JPEG — that is intentional.
 
 ## License
 
