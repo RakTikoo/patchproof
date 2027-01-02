@@ -14,6 +14,8 @@ Unity, Godot and Unreal all *use* 9-slice borders, but none of them works the nu
 
 ![Naive stretch (left) smears the corner rivets; the detected 9-slice (right) keeps them round](examples/demo_compare.png)
 
+**Web page:** https://raktikoo.github.io/tools/patchproof/
+
 ## Install
 
 ```
